@@ -30,7 +30,11 @@ export function App() {
 
     setTimeout(() => {
       const lower = userQuery.toLowerCase();
-      if (lower.includes('weather') && (lower.includes('montreal') || lower.includes('motreal'))) {
+      // Flexible matching for weather + montreal (handles typos like 'weatehr' or extra words)
+      const isWeatherQuery = (lower.includes('weather') || lower.includes('weatehr') || lower.includes('forecast')) && 
+                             (lower.includes('montreal') || lower.includes('motreal'));
+
+      if (isWeatherQuery) {
         setMessages((prev) => [
           ...prev,
           {
@@ -46,7 +50,7 @@ export function App() {
         ]);
       }
       setIsProcessing(false);
-    }, 500);
+    }, 400);
   };
 
   return (
