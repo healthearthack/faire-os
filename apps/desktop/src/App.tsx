@@ -1,22 +1,21 @@
 import React, { useState } from 'react';
 
-interface Message {
-  type: 'user' | 'system' | 'weather';
-  content: string;
-  data?: {
-    temp: string;
-    condition: string;
-    humidity: string;
-    wind: string;
-  };
+interface Widget {
+  id: string;
+  type: 'weather' | 'sports';
+  title: string;
+  data: any;
+  x: number;
+  y: number;
 }
 
 export function App() {
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [input, setInput] = useState('');
-  const [messages, setMessages] = useState<Message[]>([
-    { type: 'system', content: "Faire OS v0.1 initialized. Type 'weather in montreal'..." }
+  const [messages, setMessages] = useState<Array<{ type: string; content: string }>>([
+    { type: 'system', content: "Faire OS v0.1 initialized. Type 'weather in montreal' or 'sports scores'..." }
   ]);
+  const [widgets, setWidgets] = useState<Widget[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -30,27 +29,45 @@ export function App() {
 
     setTimeout(() => {
       const lower = userQuery.toLowerCase();
-      // Flexible matching for weather + montreal (handles typos like 'weatehr' or extra words)
-      const isWeatherQuery = (lower.includes('weather') || lower.includes('weatehr') || lower.includes('forecast')) && 
-                             (lower.includes('montreal') || lower.includes('motreal'));
-
-      if (isWeatherQuery) {
-        setMessages((prev) => [
+      
+      if (lower.includes('weather') || lower.includes('weatehr') || lower.includes('forecast')) {
+        setMessages((prev) => [...prev, { type: 'system', content: "Spawned weather telemetry widget on desktop canvas." }]);
+        setWidgets((prev) => [
           ...prev,
           {
+            id: Date.now().toString(),
             type: 'weather',
-            content: "Live telemetry retrieved for Montreal, QC:",
-            data: { temp: "24°C", condition: "Mainly Clear", humidity: "92%", wind: "WSW 7 km/h" }
+            title: 'MONTREAL TELEMETRY',
+            data: { temp: '24°C', condition: 'Mainly Clear', humidity: '92%', wind: 'WSW 7 km/h' },
+            x: 100 + (prev.length * 30),
+            y: 100 + (prev.length * 30)
+          }
+        ]);
+      } else if (lower.includes('sport') || lower.includes('score') || lower.includes('game')) {
+        setMessages((prev) => [...prev, { type: 'system', content: "Spawned live sports ticker widget on desktop canvas." }]);
+        setWidgets((prev) => [
+          ...prev,
+          {
+            id: Date.now().toString(),
+            type: 'sports',
+            title: 'LIVE SPORTS FEED // SCORES',
+            data: [
+              { match: 'MTL vs TOR', score: '4 - 2', status: 'FINAL' },
+              { match: 'NYR vs BOS', score: '1 - 3', status: '3rd PD' }
+            ],
+            x: 150 + (prev.length * 30),
+            y: 150 + (prev.length * 30)
           }
         ]);
       } else {
-        setMessages((prev) => [
-          ...prev,
-          { type: 'system', content: `Executed query: "${userQuery}". All core systems nominal.` }
-        ]);
+        setMessages((prev) => [...prev, { type: 'system', content: `Executed query: "${userQuery}". Core systems nominal.` }]);
       }
       setIsProcessing(false);
     }, 400);
+  };
+
+  const removeWidget = (id: string) => {
+    setWidgets((prev) => prev.filter(w => w.id !== id));
   };
 
   return (
@@ -68,6 +85,7 @@ export function App() {
       margin: 0,
       padding: 0
     }}>
+      {/* Chalkboard Grid Background */}
       <div style={{
         position: 'absolute',
         top: 0,
@@ -78,6 +96,50 @@ export function App() {
         zIndex: 1
       }} />
 
+      {/* Render Canvas Widgets */}
+      {widgets.map((widget) => (
+        <div key={widget.id} style={{
+          position: 'absolute',
+          top: `${widget.y}px`,
+          left: `${widget.x}px`,
+          width: '320px',
+          backgroundColor: 'rgba(10, 15, 12, 0.9)',
+          backdropFilter: 'blur(10px)',
+          border: '1px solid rgba(0, 255, 204, 0.4)',
+          borderRadius: '6px',
+          boxShadow: '0 10px 30px rgba(0, 255, 204, 0.15)',
+          padding: '16px',
+          zIndex: 5,
+          color: '#fff'
+        }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '8px' }}>
+            <span style={{ fontSize: '0.75rem', color: '#00ffcc', letterSpacing: '1px', fontWeight: 'bold' }}>{widget.title}</span>
+            <button onClick={() => removeWidget(widget.id)} style={{ background: 'transparent', border: 'none', color: '#888', cursor: 'pointer', fontSize: '0.8rem' }}>[X]</button>
+          </div>
+
+          {widget.type === 'weather' && (
+            <div>
+              <div style={{ fontSize: '2rem', fontWeight: 'bold', margin: '6px 0' }}>{widget.data.temp}</div>
+              <div style={{ fontSize: '0.85rem', color: '#ccc' }}>Condition: {widget.data.condition}</div>
+              <div style={{ fontSize: '0.85rem', color: '#ccc' }}>Humidity: {widget.data.humidity}</div>
+              <div style={{ fontSize: '0.85rem', color: '#ccc' }}>Wind: {widget.data.wind}</div>
+            </div>
+          )}
+
+          {widget.type === 'sports' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {widget.data.map((game: any, idx: number) => (
+                <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', background: 'rgba(255,255,255,0.05)', padding: '8px', borderRadius: '4px', fontSize: '0.85rem' }}>
+                  <span>{game.match}</span>
+                  <span style={{ fontWeight: 'bold', color: '#00ffcc' }}>{game.score} <span style={{ fontSize: '0.65rem', color: '#888' }}>({game.status})</span></span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+
+      {/* Glowing Orb Launcher */}
       {!isChatOpen && (
         <div 
           onClick={() => setIsChatOpen(true)}
@@ -95,6 +157,7 @@ export function App() {
         />
       )}
 
+      {/* Terminal Overlay */}
       {isChatOpen && (
         <div style={{
           position: 'absolute',
@@ -127,23 +190,9 @@ export function App() {
               <div key={index}>
                 {msg.type === 'user' && <div style={{ color: '#fff' }}>{msg.content}</div>}
                 {msg.type === 'system' && <div style={{ color: '#888' }}>{msg.content}</div>}
-                {msg.type === 'weather' && msg.data && (
-                  <div style={{ 
-                    border: '1px solid rgba(0, 255, 204, 0.4)', 
-                    padding: '14px', 
-                    background: 'rgba(0, 20, 15, 0.75)', 
-                    borderRadius: '4px',
-                    marginTop: '6px',
-                    boxShadow: '0 4px 20px rgba(0, 255, 204, 0.1)'
-                  }}>
-                    <div style={{ fontSize: '0.75rem', color: '#00ffcc', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '1px' }}>{msg.content}</div>
-                    <div style={{ fontSize: '1.8rem', fontWeight: 'bold', margin: '4px 0', color: '#fff' }}>{msg.data.temp}</div>
-                    <div style={{ fontSize: '0.85rem', color: '#ccc' }}>Condition: {msg.data.condition} &nbsp;|&nbsp; Humidity: {msg.data.humidity} &nbsp;|&nbsp; Wind: {msg.data.wind}</div>
-                  </div>
-                )}
               </div>
             ))}
-            {isProcessing && <div style={{ color: '#666', fontStyle: 'italic', fontSize: '0.85rem' }}>Processing telemetry node...</div>}
+            {isProcessing && <div style={{ color: '#666', fontStyle: 'italic', fontSize: '0.85rem' }}>Processing command node...</div>}
           </div>
 
           <form onSubmit={handleSubmit} style={{ display: 'flex', gap: '8px' }}>
