@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FAIRE.OS · Ambient Screensaver Shell</title>
+  <style>
+    :root {
+      --bg-slate: #060807;
+      --chalk-white: #f5f7f5;
+      --chalk-dim: rgba(245, 247, 245, 0.42);
+      --chalk-green: #37e28a;
+      --chalk-yellow: #f4c84a;
+      --chalk-red: #ff5f5f;
+      --chalk-cyan: #38bdf8;
+      --chalk-purple: #c084fc;
+      --chalk-orange: #fb923c;
+      --widget-bg: rgba(13, 17, 15, 0.86);
+      --widget-border: rgba(245, 247, 245, 0.15);
+      --font-mono: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Consolas, monospace;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body, html { width: 100vw; height: 100vh; overflow: hidden; background: var(--bg-slate); color: var(--chalk-white); font-family: var(--font-sans); }
+
+    /* Canvas Layers */
+    #chalk-canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; cursor: crosshair; }
+    .chalk-grid-overlay {
+      position: absolute; inset: 0; z-index: 2; pointer-events: none;
+      background-image: 
+        radial-gradient(rgba(245, 247, 245, 0.04) 1px, transparent 1px),
+        radial-gradient(rgba(55, 226, 138, 0.02) 1px, transparent 1px);
+      background-size: 36px 36px, 144px 144px;
+    }
+
+    /* Workspace */
+    #workspace { position: absolute; inset: 0; z-index: 10; pointer-events: none; }
+
+    /* Glassmorphic Draggable Widgets */
+    .widget {
+      position: absolute;
+      background: var(--widget-bg);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--widget-border);
+      border-radius: 14px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75), 0 0 25px rgba(55, 226, 138, 0.04);
+      color: var(--chalk-white);
+      display: flex;
+      flex-direction: column;
+      pointer-events: auto;
+      min-width: 280px;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    .widget.active {
+      border-color: rgba(55, 226, 138, 0.45);
+      box-shadow: 0 25px 60px rgba(0, 0, 0, 0.9), 0 0 30px rgba(55, 226, 138, 0.18);
+      z-index: 50 !important;
+    }
+
+    .widget-header {
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      cursor: grab;
+    }
+    .widget-header:active { cursor: grabbing; }
+
+    .widget-title {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      font-family: var(--font-mono);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .widget-controls { display: flex; gap: 6px; }
+    .widget-btn {
+      width: 18px; height: 18px; border-radius: 50%;
+      border: 1px solid var(--chalk-dim);
+      background: transparent; color: var(--chalk-white);
+      font-size: 10px; display: flex; align-items: center; justify-content: center;
+      cursor: pointer; transition: all 0.15s;
+    }
+    .widget-btn:hover { background: rgba(255, 255, 255, 0.2); border-color: var(--chalk-white); }
+    .widget-btn.close:hover { background: var(--chalk-red); border-color: var(--chalk-red); }
+
+    .widget-body { padding: 14px; flex: 1; overflow: auto; font-size: 12px; }
+
+    /* Weather Widget */
+    .weather-hero { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .weather-temp { font-family: var(--font-mono); font-size: 36px; font-weight: 800; color: #fff; line-height: 1; }
+    .weather-cond { font-size: 11px; color: var(--chalk-cyan); font-weight: 600; text-transform: uppercase; margin-top: 4px; }
+    .weather-radar-canvas { width: 100%; height: 50px; background: rgba(0, 0, 0, 0.4); border-radius: 8px; border: 1px solid rgba(56, 189, 248, 0.2); }
+    .weather-forecast { display: flex; justify-content: space-between; margin-top: 10px; font-size: 10px; color: var(--chalk-dim); font-family: var(--font-mono); }
+
+    /* Sports Highlights Widget */
+    .sports-card { background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+    .sports-matchup { display: flex; justify-content: space-between; font-weight: 700; font-size: 12px; font-family: var(--font-mono); }
+    .sports-live-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--chalk-red); box-shadow: 0 0 8px var(--chalk-red); margin-right: 4px; }
+    .sports-stat { font-size: 10px; color: var(--chalk-yellow); margin-top: 4px; }
+
+    /* URL Portal Widget */
+    .url-frame-wrap { width: 100%; height: 260px; border-radius: 8px; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.1); background: #000; }
+    .url-frame-wrap iframe { width: 100%; height: 100%; border: none; }
+
+    /* Command Line */
+    #cmd-bar-wrap { position: absolute; bottom: 28px; left: 50%; transform: translateX(-50%); z-index: 100; width: min(650px, 92vw); pointer-events: auto; }
+    #cmd-bar {
+      display: flex; align-items: center; gap: 12px;
+      background: rgba(10, 14, 12, 0.94);
+      backdrop-filter: blur(24px);
+      border: 1px solid rgba(55, 226, 138, 0.4);
+      border-radius: 9999px;
+      padding: 10px 22px;
+      box-shadow: 0 12px 45px rgba(0, 0, 0, 0.85), 0 0 25px rgba(55, 226, 138, 0.2);
+      transition: all 0.25s ease;
+    }
+    #cmd-bar:focus-within { border-color: var(--chalk-green); box-shadow: 0 16px 55px rgba(0, 0, 0, 0.95), 0 0 35px rgba(55, 226, 138, 0.4); }
+    .cmd-tag { font-family: var(--font-mono); font-weight: 800; font-size: 13px; color: var(--chalk-green); }
+    #cmd-input { flex: 1; background: transparent; border: none; outline: none; color: #fff; font-family: var(--font-mono); font-size: 13px; }
+    #cmd-input::placeholder { color: var(--chalk-dim); font-style: italic; }
+    .cmd-enter { font-size: 10px; font-family: var(--font-mono); color: var(--chalk-dim); background: rgba(255, 255, 255, 0.08); padding: 2px 8px; border-radius: 6px; }
+
+    /* Hint Header */
+    .os-hint-bar {
+      position: absolute; top: 16px; left: 50%; transform: translateX(-50%); z-index: 100;
+      font-family: var(--font-mono); font-size: 11px; color: var(--chalk-dim);
+      background: rgba(14, 18, 16, 0.65); padding: 6px 18px; border-radius: 9999px;
+      border: 1px solid rgba(255, 255, 255, 0.08); pointer-events: none;
+      display: flex; align-items: center; gap: 14px;
+    }
+    .os-hint-bar b { color: var(--chalk-green); }
+
+    /* Under The Hood Curtain */
+    #under-hood-curtain {
+      position: absolute; inset: 0; z-index: 1000;
+      background: radial-gradient(circle at center, rgba(16, 32, 24, 0.96), rgba(4, 6, 5, 0.99));
+      backdrop-filter: blur(35px);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 20px; opacity: 0; pointer-events: none;
+      transition: opacity 0.35s cubic-bezier(0.16, 1, 0.3, 1), transform 0.35s ease;
+      transform: scale(0.96);
+    }
+    #under-hood-curtain.visible { opacity: 1; pointer-events: auto; transform: scale(1); }
+    .curtain-box {
+      background: rgba(16, 22, 19, 0.92); border: 1px solid rgba(55, 226, 138, 0.35);
+      border-radius: 16px; padding: 40px 52px; text-align: center;
+      box-shadow: 0 25px 70px rgba(0,0,0,0.85), 0 0 35px rgba(55, 226, 138, 0.25);
+    }
+    .curtain-box h2 { font-family: var(--font-mono); font-size: 22px; color: var(--chalk-green); margin-bottom: 8px; letter-spacing: 0.12em; }
+    .curtain-box p { font-size: 13px; color: var(--chalk-dim); margin-bottom: 24px; }
+    .curtain-box button {
+      padding: 11px 26px; background: var(--chalk-green); border: none; color: #060907;
+      font-weight: 700; font-family: var(--font-mono); border-radius: 8px; cursor: pointer;
+      transition: transform 0.15s, box-shadow 0.15s;
+    }
+    .curtain-box button:hover { transform: scale(1.04); box-shadow: 0 0 20px var(--chalk-green); }
+
+    /* Velocity Meter */
+    .speed-dial { font-family: var(--font-mono); font-size: 34px; font-weight: 800; color: var(--chalk-green); text-align: center; }
+    .traffic-pill { display: flex; justify-content: center; gap: 8px; margin-top: 8px; }
+    .traffic-pill span { width: 10px; height: 10px; border-radius: 50%; opacity: 0.25; }
+    .traffic-pill span.green { background: #37e28a; opacity: 1; box-shadow: 0 0 10px #37e28a; }
+  </style>
+</head>
+<body>
+  <!-- Canvas for Freehand Chalk & Ambient Particles -->
+  <canvas id="chalk-canvas"></canvas>
+  <div class="chalk-grid-overlay"></div>
+
+  <!-- Top System Instructions -->
+  <div class="os-hint-bar">
+    <span><b>1 Click:</b> Chalk Sketch / Interact</span>
+    <span>•</span>
+    <span><b>Double Click Canvas:</b> Under the Hood</span>
+    <span>•</span>
+    <span><b>Press "/"</b> for Command Line</span>
+  </div>
+
+  <!-- Desktop Workspace for Draggable Widgets -->
+  <div id="workspace"></div>
+
+  <!-- Universal 1-Command Line Bar -->
+  <div id="cmd-bar-wrap">
+    <div id="cmd-bar">
+      <span class="cmd-tag">FAIRE:&gt;</span>
+      <input type="text" id="cmd-input" placeholder="Commands: 'weather', 'sports', 'url https://...', 'agent', 'gauge', 'clock', 'clear', 'all'..." autocomplete="off" spellcheck="false">
+      <span class="cmd-enter">ENTER ↵</span>
+    </div>
+  </div>
+
+  <!-- Under the Hood Portal Screen -->
+  <div id="under-hood-curtain">
+    <div class="curtain-box">
+      <h2>UNDER THE HOOD</h2>
+      <p>Screensaver surface dismissed. Accessing host system layer.</p>
+      <button id="btn-resume-faire">Return to FAIRE Surface ↵</button>
+    </div>
+  </div>
+
+  <script>
+    // ----------------------------------------------------
+    // Canvas & Chalkboard Particles Engine
+    // ----------------------------------------------------
+    const canvas = document.getElementById("chalk-canvas");
+    const ctx = canvas.getContext("2d");
+    const workspace = document.getElementById("workspace");
+    const cmdInput = document.getElementById("cmd-input");
+    const curtain = document.getElementById("under-hood-curtain");
+    const resumeBtn = document.getElementById("btn-resume-faire");
+
+    let width, height;
+    function resize() { width = canvas.width = window.innerWidth; height = canvas.height = window.innerHeight; }
+    window.addEventListener("resize", resize);
+    resize();
+
+    const particles = [];
+    const drawings = [];
+    let isDrawing = false;
+
+    for (let i = 0; i < 55; i++) {
+      particles.push({
+        x: Math.random() * width, y: Math.random() * height,
+        vx: (Math.random() - 0.5) * 0.4, vy: (Math.random() - 0.5) * 0.4,
+        size: Math.random() * 2 + 0.5, alpha: Math.random() * 0.5 + 0.1
+      });
+    }
+
+    function renderLoop() {
+      ctx.clearRect(0, 0, width, height);
+
+      // Chalk Freehand Strokes
+      ctx.strokeStyle = "rgba(245, 247, 245, 0.42)";
+      ctx.lineWidth = 2.5; ctx.lineCap = "round"; ctx.lineJoin = "round";
+      for (const stroke of drawings) {
+        if (stroke.length < 2) continue;
+        ctx.beginPath(); ctx.moveTo(stroke[0].x, stroke[0].y);
+        for (let i = 1; i < stroke.length; i++) ctx.lineTo(stroke[i].x, stroke[i].y);
+        ctx.stroke();
+      }
+
+      // Ambient Cosmic Dust Particles
+      for (const p of particles) {
+        p.x += p.vx; p.y += p.vy;
+        if (p.x < 0) p.x = width; if (p.x > width) p.x = 0;
+        if (p.y < 0) p.y = height; if (p.y > height) p.y = 0;
+        ctx.fillStyle = `rgba(55, 226, 138, ${p.alpha})`;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
+      }
+
+      requestAnimationFrame(renderLoop);
+    }
+    renderLoop();
+
+    // 1-Click Freehand Chalk Sketching
+    let currentStroke = null;
+    canvas.addEventListener("mousedown", (e) => {
+      isDrawing = true;
+      currentStroke = [{ x: e.clientX, y: e.clientY }];
+      drawings.push(currentStroke);
+    });
+    window.addEventListener("mousemove", (e) => {
+      if (!isDrawing || !currentStroke) return;
+      currentStroke.push({ x: e.clientX, y: e.clientY });
+    });
+    window.addEventListener("mouseup", () => { isDrawing = false; currentStroke = null; });
+
+    // 2-Clicks (Double Click) -> Dismiss to Under the Hood
+    let lastClickTime = 0;
+    canvas.addEventListener("click", () => {
+      const now = Date.now();
+      if (now - lastClickTime < 320) curtain.classList.add("visible");
+      lastClickTime = now;
+    });
+    resumeBtn.addEventListener("click", () => curtain.classList.remove("visible"));
+
+    // ----------------------------------------------------
+    // Window Manager & Draggable Widget Creation
+    // ----------------------------------------------------
+    let topZ = 10;
+    function createWidget(title, icon, contentHtml, posX, posY, w = 320, h = 200) {
+      const widget = document.createElement("div");
+      widget.className = "widget active";
+      widget.style.left = `${posX}px`; widget.style.top = `${posY}px`; widget.style.width = `${w}px`;
+      widget.style.zIndex = ++topZ;
+
+      widget.innerHTML = `
+        <div class="widget-header">
+          <span class="widget-title"><i>${icon}</i> ${title}</span>
+          <div class="widget-controls"><button class="widget-btn close" title="Close">×</button></div>
+        </div>
+        <div class="widget-body">${contentHtml}</div>
+      `;
+      workspace.appendChild(widget);
+
+      const header = widget.querySelector(".widget-header");
+      const closeBtn = widget.querySelector(".widget-btn.close");
+
+      widget.addEventListener("mousedown", () => {
+        document.querySelectorAll(".widget").forEach(w => w.classList.remove("active"));
+        widget.classList.add("active"); widget.style.zIndex = ++topZ;
+      });
+
+      let isDragging = false, startX, startY, origX, origY;
+      header.addEventListener("mousedown", (e) => {
+        isDragging = true; startX = e.clientX; startY = e.clientY;
+        origX = widget.offsetLeft; origY = widget.offsetTop; e.stopPropagation();
+      });
+      window.addEventListener("mousemove", (e) => {
+        if (!isDragging) return;
+        widget.style.left = `${origX + e.clientX - startX}px`;
+        widget.style.top = `${origY + e.clientY - startY}px`;
+      });
+      window.addEventListener("mouseup", () => { isDragging = false; });
+      closeBtn.addEventListener("click", () => widget.remove());
+      return widget;
+    }
+
+    // ----------------------------------------------------
+    // Portal Widgets Suite
+    // ----------------------------------------------------
+    function spawnWeather(city = "San Francisco") {
+      const radarId = `radar-${Date.now()}`;
+      createWidget(`Weather Radar · ${city}`, "🌦️", `
+        <div class="weather-hero">
+          <div>
+            <div class="weather-temp">72°F</div>
+            <div class="weather-cond">Partly Cloudy · 12 mph SW</div>
+          </div>
+          <div style="font-size:32px;">🌤️</div>
+        </div>
+        <canvas class="weather-radar-canvas" id="${radarId}"></canvas>
+        <div class="weather-forecast">
+          <span>MON: 70°</span><span>TUE: 74°</span><span>WED: 68°</span><span>THU: 72°</span><span>FRI: 75°</span>
+        </div>
+      `, 60, 80, 320, 220);
+
+      setTimeout(() => {
+        const rc = document.getElementById(radarId);
+        if (!rc) return;
+        const rctx = rc.getContext("2d");
+        rc.width = rc.clientWidth; rc.height = rc.clientHeight;
+        let offset = 0;
+        function animateRadar() {
+          rctx.clearRect(0, 0, rc.width, rc.height);
+          rctx.fillStyle = "rgba(56, 189, 248, 0.4)";
+          for (let i = 0; i < rc.width; i += 12) {
+            const h = Math.sin((i + offset) * 0.08) * 14 + 20;
+            rctx.fillRect(i, rc.height - h, 8, h);
+          }
+          offset += 1.5;
+          requestAnimationFrame(animateRadar);
+        }
+        animateRadar();
+      }, 50);
+    }
+
+    function spawnSports() {
+      createWidget("Live Sports Highlights", "🏀", `
+        <div class="sports-card">
+          <div class="sports-matchup"><span>GSW 118</span><span>BOS 112</span></div>
+          <div class="sports-stat"><span class="sports-live-dot"></span>Q4 0:42 · Curry 34 pts, 8 ast</div>
+        </div>
+        <div class="sports-card">
+          <div class="sports-matchup"><span>KC 27</span><span>SF 24</span></div>
+          <div class="sports-stat">FINAL (OT) · Championship Drive</div>
+        </div>
+        <div class="sports-card">
+          <div class="sports-matchup"><span>REAL MADRID 3</span><span>MAN CITY 2</span></div>
+          <div class="sports-stat"><span class="sports-live-dot"></span>88' · Vinicius Jr 87' Goal</div>
+        </div>
+      `, width - 380, 80, 320, 230);
+    }
+
+    function spawnUrlPortal(url = "https://example.com") {
+      createWidget(`Web Portal · ${url}`, "🌐", `
+        <div class="url-frame-wrap">
+          <iframe src="${url}" sandbox="allow-scripts allow-same-origin allow-popups" title="Portal View"></iframe>
+        </div>
+      `, width / 2 - 240, 80, 480, 330);
+    }
+
+    function spawnAgentTerminal() {
+      createWidget("AI Agent Swarm", "🤖", `
+        <div style="font-family:var(--font-mono);font-size:11px;color:var(--chalk-green);line-height:1.6;">
+          <div>[SWARM] 4 Background Agent processes synced</div>
+          <div>[TELEMETRY] Real-time token velocity: 142 tok/s</div>
+          <div>[CI/CD] Build pipeline check: COMPLETE</div>
+          <div>[TASK] Autonomous synthesis cycle active...</div>
+        </div>
+      `, 60, 330, 320, 180);
+    }
+
+    function spawnVelocityGauge() {
+      createWidget("AI Velocity Meter", "⚡", `
+        <div class="speed-dial">88 <small style="font-size:12px;color:var(--chalk-dim);">MPH</small></div>
+        <div class="traffic-pill">
+          <span style="background:#ff5f5f;"></span>
+          <span style="background:#f4c84a;"></span>
+          <span class="green" style="background:#37e28a;"></span>
+        </div>
+        <p style="text-align:center;font-size:10px;color:var(--chalk-dim);margin-top:8px;">TURBO AUTOMATION · HIGH PRODUCTION</p>
+      `, width - 380, 330, 320, 170);
+    }
+
+    function spawnClock() {
+      const id = `clk-${Date.now()}`;
+      createWidget("Celestial Orbit Clock", "⏱️", `
+        <div id="${id}" style="font-family:var(--font-mono);font-size:36px;font-weight:800;text-align:center;">00:00:00</div>
+        <div style="text-align:center;color:var(--chalk-dim);font-size:11px;margin-top:4px;">${new Date().toDateString()}</div>
+      `, width / 2 - 160, height - 260, 320, 130);
+      setInterval(() => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = new Date().toLocaleTimeString();
+      }, 1000);
+    }
+
+    // ----------------------------------------------------
+    // Command Line Parser
+    // ----------------------------------------------------
+    cmdInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        const raw = cmdInput.value.trim();
+        const cmd = raw.toLowerCase();
+        cmdInput.value = "";
+
+        if (cmd.startsWith("url ")) spawnUrlPortal(raw.slice(4).trim());
+        else if (cmd.startsWith("weather")) {
+          const city = raw.slice(7).trim() || "San Francisco";
+          spawnWeather(city);
+        }
+        else if (cmd === "sports") spawnSports();
+        else if (cmd === "agent") spawnAgentTerminal();
+        else if (cmd === "gauge" || cmd === "speed") spawnVelocityGauge();
+        else if (cmd === "clock") spawnClock();
+        else if (cmd === "clear" || cmd === "cls") drawings.length = 0;
+        else if (cmd === "exit" || cmd === "hood") curtain.classList.add("visible");
+        else if (cmd === "all") {
+          spawnWeather(); spawnSports(); spawnAgentTerminal(); spawnVelocityGauge(); spawnClock();
+        } else {
+          createWidget("Command Output", "✦", `<p style="color:var(--chalk-yellow);">Command not recognized: '${raw}'.<br>Available: 'weather', 'sports', 'url <link>', 'agent', 'gauge', 'clock', 'clear', 'all'.</p>`, width / 2 - 160, height / 2 - 60, 320, 130);
+        }
+      }
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "/" && document.activeElement !== cmdInput) {
+        e.preventDefault();
+        cmdInput.focus();
+      }
+    });
+
+    // Default Startup Layout
+    spawnWeather("San Francisco");
+    spawnSports();
+    spawnAgentTerminal();
+    spawnVelocityGauge();
+  </script>
+</body>
+</html>
